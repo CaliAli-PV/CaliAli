@@ -92,6 +92,7 @@ nav:
     - Motion Correction: Motion_correction.md
     - Inter-session Alignment: alignment.md
     - Calcium Signal extraction with CaliAli: extraction.md
+    - Slow Signals: Slow_signals.md
     - Low-Memory Processing: Low_memory.md
 
   - Help and Reference:
