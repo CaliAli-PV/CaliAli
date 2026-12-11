@@ -1,6 +1,6 @@
 # Version History <a id="vh"></a> 
 
-## CaliAli 1.5.0 Release Notes — September 2026
+## CaliAli 1.5.0 Release Notes — December 2026
 
 - **Bright signals are no longer clipped**: Downsampling capped 12- and 16-bit videos at 8-bit, so all bright signals ended up with the same value. CaliAli now keeps the original brightness range; see [Bit depth](Downsampling.md#output-class).
 - **Dead pixels and dropped frames**: A few dead pixels on the camera could make motion correction fail without warning, and dropped frames were never detected. CaliAli now finds and repairs both automatically; see [Camera defects](Downsampling.md#defects).
