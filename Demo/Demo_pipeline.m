@@ -90,6 +90,8 @@ File_path = CaliAli_cnmfe(); % Select "**_ds_mc_Aligned.mat"
 % cnmfe_path = neuron.save_workspace();
 %[text] Create a video of the extraction. Panels: raw, background, raw-bg, extraction, residual (raw-ext-bg)
 % play_movie(neuron,1);
+%[text] Read traces that keep slow activity, such as a baseline that rises and falls over tens of seconds (see Slow signals in the documentation)
+% slow = extract_slow_traces(neuron);
 
 %[appendix]{"version":"1.0"}
 %---
