@@ -18,9 +18,13 @@ function out = extract_slow_traces(neuron, varargin)
 %
 % No background model is fitted. CNMF-E's ring background can rebuild a
 % neuron's slow activity from its neighbours and take it away, which is what
-% this function avoids. Instead, background = 'ring' subtracts ring_factor
-% times the changes of the mean of a ring around each neuron, with every
-% footprint left out of every ring, as is usual for two-photon neuropil.
+% this function avoids. Instead, background = 'ring' (the default) subtracts
+% ring_factor times the changes of the mean of a ring around each neuron, with
+% every footprint left out of every ring, as is usual for two-photon neuropil.
+% On the simulator's realistic recordings with the camera's fixed pattern, hot
+% pixels and vignetting switched off, the ring kept 73% of the cycle
+% (correlation 0.70) against 28% (0.26) without it; on the clean recording
+% both keep 82%. 'none' reads the footprints alone.
 %
 % On a simulated recording whose neurons and background each carried a slow
 % cycle (period 20-60 s), these traces kept 82% of the cycle (correlation 0.90
@@ -35,7 +39,7 @@ function out = extract_slow_traces(neuron, varargin)
 %              saved extraction (.mat holding 'neuron'). Its CaliAli_options
 %              must be the ones saved by CaliAli_align_sessions.
 %   Name-value:
-%   'background'      - 'none' (default) or 'ring'.
+%   'background'      - 'ring' (default) or 'none'.
 %   'ring_factor'     - Fraction of the ring mean subtracted (default 0.7).
 %   'ring_radius'     - [inner outer] distance of the ring from the footprint,
 %                       in pixels (default [gSig, 5*gSig]).
@@ -55,14 +59,14 @@ function out = extract_slow_traces(neuron, varargin)
 %
 % Usage:
 %   out = extract_slow_traces(neuron);
-%   out = extract_slow_traces('rec_Aligned_source_extraction/.../result.mat', 'background', 'ring');
+%   out = extract_slow_traces('rec_Aligned_source_extraction/.../result.mat', 'background', 'none');
 %
 % Author: Pablo Vergara
 % Contact: pablo.vergara.g@ug.uchile.cl
 % Date: 2026
 
 p = inputParser;
-p.addParameter('background', 'none', @(x) any(strcmpi(x, {'none', 'ring'})));
+p.addParameter('background', 'ring', @(x) any(strcmpi(x, {'none', 'ring'})));
 p.addParameter('ring_factor', 0.7, @(x) isnumeric(x) && isscalar(x));
 p.addParameter('ring_radius', [], @(x) isempty(x) || (isnumeric(x) && numel(x) == 2));
 p.addParameter('CaliAli_options', [], @(x) isempty(x) || isstruct(x));

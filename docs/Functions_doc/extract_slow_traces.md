@@ -13,7 +13,7 @@ The extraction removes activity slower than a few seconds. This function leaves 
 2. Every frame is projected onto all the footprints together, so overlapping neurons do not share each other's activity.
 3. The median of each trace within each session is its baseline (`F0`), and is subtracted.
 
-No background model is fitted, because CNMF-E's background model can take a neuron's slow activity away. With `'background', 'ring'`, the changes of the mean of a ring around each neuron are subtracted instead, with every neuron left out of every ring.
+No background model is fitted, because CNMF-E's background model can take a neuron's slow activity away. Instead, by default (`'background', 'ring'`), the changes of the mean of a ring around each neuron are subtracted, with every neuron left out of every ring. `'background', 'none'` reads the footprints alone.
 
 The motion-corrected videos must still be where the alignment read them. Nothing in `neuron` is changed.
 
@@ -21,7 +21,7 @@ The motion-corrected videos must still be where the alignment read them. Nothing
 | Parameter Name | Type    | Description                                 |
 |---------------|---------|---------------------------------------------|
 | neuron        | CNMF-E neuron object, or path | Output of [CaliAli_cnmfe()](CaliAli_cnmfe.md#CaliAli_cnmfe), or the path to a saved extraction. |
-| 'background'  | string  | (Optional) `'none'` (default) or `'ring'`. |
+| 'background'  | string  | (Optional) `'ring'` (default) or `'none'`. |
 | 'ring_factor' | double  | (Optional) Fraction of the ring's changes subtracted. Default `0.7`. |
 | 'ring_radius' | 1 x 2   | (Optional) Inner and outer distance of the ring from the neuron, in pixels. Default `[gSig, 5*gSig]`. |
 | 'CaliAli_options' | struct | (Optional) Options to use instead of `neuron.CaliAli_options`. |

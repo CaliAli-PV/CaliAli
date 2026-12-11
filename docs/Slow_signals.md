@@ -44,7 +44,8 @@ It works in two steps:
 2. **Read the activity again with a relaxed model.** The shapes are now known,
    so the activity can be read with fewer constraints: **no background model,
    no calcium dynamics, and no detrending of the video.** For each frame, it
-   simply measures how bright each neuron's shape is.
+   simply measures how bright each neuron's shape is, and subtracts the slow
+   changes of the tissue around it (see [Background](#ring)).
 
 ```mermaid
 flowchart LR
@@ -107,14 +108,16 @@ Row `k` is the same neuron as `neuron.C(k, :)`. Nothing in `neuron` is changed.
     slow = extract_slow_traces(neuron, 'CaliAli_options', opt);
     ```
 
-??? note "Background that changes slowly: the 'ring' option"
+<a id="ring"></a>
+??? note "Background: the ring around each neuron"
     In one-photon imaging, some light under a neuron comes from the tissue
-    around it. If that light changes slowly, the change can show up in the
-    neuron's slow trace. The `'ring'` option subtracts the changes of a ring
-    around each neuron; other neurons are left out of the ring.
+    around it. If that light changes slowly, the change shows up in the
+    neuron's slow trace. So, by default, `extract_slow_traces` subtracts the
+    changes of a ring around each neuron; other neurons are left out of the
+    ring. To read the neuron shapes alone, without the ring:
 
     ```matlab
-    slow = extract_slow_traces(neuron, 'background', 'ring');
+    slow = extract_slow_traces(neuron, 'background', 'none');
     ```
 
     ![The neuron shapes, and the ring around one neuron](files/slow_ring.png)
