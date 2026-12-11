@@ -5,7 +5,7 @@ function out = extract_slow_traces(neuron, varargin)
 ```
 
 #### Description
-extract_slow_traces: Reads traces that keep slow activity, using the neurons a standard extraction found. Use it when slow activity is what you want to study; see [Slow signals](../extraction.md#slow).
+extract_slow_traces: Reads traces that keep slow activity, using the neurons a standard extraction found. Use it when slow activity is what you want to study; see [Slow signals](../Slow_signals.md).
 
 The extraction removes activity slower than a few seconds. This function leaves the extraction as it is and reads the traces again from the motion-corrected videos, which were never detrended:
 
