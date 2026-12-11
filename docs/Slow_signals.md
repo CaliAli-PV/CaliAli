@@ -148,9 +148,14 @@ the median neuron), while the extraction's own traces kept almost none (1%).
     median and the lower quartile. Dashed: the true cycle. Purple:
     `extract_slow_traces`. Orange: the extraction's trace.
 
-!!! note "This is a simulation"
-    The simulated recording has no camera effects, such as flicker. On your own
-    data, check `slow.match` and look at the traces.
+!!! warning "Strong vignetting makes it worse"
+    This simulated recording has no camera effects. The one that matters most is
+    **vignetting**, the dimming toward the edges of the field. It is fixed to
+    the lens, so after motion correction it moves across the neurons with every
+    movement, and changes their brightness slowly. On a simulation with strong
+    vignetting, `extract_slow_traces` kept about a third of the slow cycle.
+    Most recordings have milder vignetting. On your own data, check
+    `slow.match` and look at the traces.
 
 ??? question "Why not change the extraction settings instead?"
     You can keep some slow activity in the extraction itself, but it finds
