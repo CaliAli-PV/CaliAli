@@ -256,7 +256,17 @@ end
 end
 
 
-function frames = read_video_range(v, start_idx, end_idx)
+function frames = read_video_range(state, start_idx, end_idx)
+% Going back in a video is done with a new reader. With GStreamer (Linux), an
+% H.264 file with B-frames that is read up to frame 30 and then asked for
+% frame 1 returns frame 3, and every frame after it is two late. Going
+% forward, or starting from a new reader, gives the right frames.
+v = state('v');
+if start_idx < state('next')
+    v = VideoReader(state('file'));
+    state('v') = v;
+end
+state('next') = end_idx + 1;
 n = end_idx - start_idx + 1;
 frame1 = read(v, start_idx);
 if size(frame1, 3) == 3
@@ -373,7 +383,13 @@ if size(f0, 3) == 3
     f0 = rgb2gray(f0);
 end
 reader.src_class = class(f0);
-reader.read_range = @(s, e) read_video_range(v, s, e);
+% The reader is kept in a handle, with the next frame it would read, so that a
+% read that goes back can start from a new reader (see read_video_range).
+state = containers.Map('KeyType', 'char', 'ValueType', 'any');
+state('v') = v;
+state('next') = 2;
+state('file') = fullFileName;
+reader.read_range = @(s, e) read_video_range(state, s, e);
 end
 
 
