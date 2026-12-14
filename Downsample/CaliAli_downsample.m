@@ -230,17 +230,18 @@ switch true
         reader.read_range = @(s, e) read_isxd_range(movieObj, s, e);
     case contains(ext, '.tif')
         info = imfinfo(fullFileName);
-        reader.nFrames = numel(info);
         reader.size = [info(1).Height, info(1).Width];
         reader.src_class = bitdepth_to_class(info(1).BitDepth);
-        reader.read_range = @(s, e) read_tiff_range(fullFileName, s, e, reader.size);
-        % Fast TIFF preloading is avoided in batch mode to keep memory lower
-        if isfield(opts, 'batch_size') && ~isempty(opts.batch_size) && opts.batch_size < reader.nFrames
-            if exist('cprintf', 'file')
-                cprintf('-comment', 'Skipping fast TIFF preload for %s to keep batch memory lower.\n', fullFileName);
-            else
-                fprintf(1, 'Skipping fast TIFF preload for %s to keep batch memory lower.\n', fullFileName);
-            end
+        n_imagej = imagej_frames(info);
+        if n_imagej > numel(info)
+            % ImageJ saves a stack over 4 GB as one TIFF page followed by the
+            % other frames, raw, and writes the number of frames in the page's
+            % description. imfinfo and imread see only the first frame.
+            reader.nFrames = n_imagej;
+            reader.read_range = @(s, e) read_imagej_range(fullFileName, info(1), s, e);
+        else
+            reader.nFrames = numel(info);
+            reader.read_range = @(s, e) read_tiff_range(fullFileName, s, e, reader.size);
         end
     case contains(ext, '.h5')
         info = h5info(fullFileName, '/Object');
@@ -289,6 +290,29 @@ end
 
 
 function frames = read_tiff_range(path, start_idx, end_idx, sz)
+% parallelReadTiff (compiled, in read_tiff_parallel) reads a range of pages
+% about 100 times faster than imread one page at a time: a 3.6 GB TIFF of
+% 5000 frames in 2.5 s, against about 250 s. imread is kept for a computer
+% where it does not load or a file it cannot read.
+persistent fast_failed
+if isempty(fast_failed), fast_failed = false; end
+if ~fast_failed
+    try
+        frames = parallelReadTiff(path, [start_idx end_idx]);
+        if size(frames, 1) == sz(1) && size(frames, 2) == sz(2) && size(frames, 3) == end_idx - start_idx + 1
+            return
+        end
+        error('CaliAli:tiff:size', 'parallelReadTiff returned %s', mat2str(size(frames)));
+    catch ME
+        % A reader that does not load is not tried again in this session; a
+        % file it cannot read is read with imread, and the next file is tried.
+        if contains(ME.identifier, {'mex', 'UndefinedFunction'}, 'IgnoreCase', true)
+            fast_failed = true;
+        end
+        warning('CaliAli:tiff:slow', ...
+            'The fast TIFF reader failed on %s (%s). Reading it with imread, which is slower.', path, ME.message);
+    end
+end
 n = end_idx - start_idx + 1;
 sample = imread(path, start_idx);
 frames = zeros(sz(1), sz(2), n, class(sample));
@@ -697,6 +721,38 @@ o = sub_options;
 if ~any(cellfun(@isempty, records))
     o.defects_repaired = records;   % one record per segment
 end
+end
+
+
+function n = imagej_frames(info)
+%% The number of frames an ImageJ TIFF says it holds; 0 if it is not one.
+n = 0;
+if ~isfield(info, 'ImageDescription') || ~ischar(info(1).ImageDescription), return; end
+d = info(1).ImageDescription;
+if ~startsWith(d, 'ImageJ'), return; end
+tok = regexp(d, 'images=(\d+)', 'tokens', 'once');
+if ~isempty(tok), n = str2double(tok{1}); end
+end
+
+
+function frames = read_imagej_range(path, info, start_idx, end_idx)
+%% Frames start_idx to end_idx of an ImageJ TIFF whose frames follow the first page.
+if ~strcmp(info.Compression, 'Uncompressed')
+    error('CaliAli:tiff:imagej', '%s: a compressed ImageJ stack cannot be read. Save it uncompressed.', path);
+end
+H = info.Height; W = info.Width; cls = bitdepth_to_class(info.BitDepth);
+bytes = info.BitDepth / 8;
+fmt = 'ieee-le';
+if strcmpi(info.ByteOrder, 'big-endian'), fmt = 'ieee-be'; end
+fid = fopen(path, 'r', fmt);
+c = onCleanup(@() fclose(fid));
+fseek(fid, double(info.StripOffsets(1)) + (start_idx - 1) * H * W * bytes, 'bof');
+n = end_idx - start_idx + 1;
+x = fread(fid, H * W * n, ['*' cls]);
+if numel(x) ~= H * W * n
+    error('CaliAli:tiff:imagej', '%s ends before frame %d.', path, end_idx);
+end
+frames = permute(reshape(x, W, H, n), [2 1 3]);
 end
 
 
