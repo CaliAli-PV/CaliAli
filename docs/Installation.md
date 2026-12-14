@@ -22,7 +22,7 @@ CaliAli runs in `MATLAB` and requires:
 		
 	=== "Windows"
 		CaliAli has been successfully tested on MATLAB versions 2022a and 2023a running on Windows 11.
-		MATLAB cannot read many `.avi` files on Windows by itself. CaliAli reads those with FFmpeg (see [Videos MATLAB cannot read](#ffmpeg)), so the K-Lite Codec Pack is no longer needed.
+		MATLAB cannot read many `.avi` files on Windows by itself. CaliAli reads videos with FFmpeg (see [Reading videos](#ffmpeg)), so the K-Lite Codec Pack is no longer needed.
 		
 		!!! bug "MATLAB 2024a Not Supported"
     		Due to an AppDesigner bug in MATLAB 2024a, GUI elements may be misplaced and some functions may not work properly. This issue does not occur in Windows MATLAB 2023b or on other operating systems.
@@ -44,11 +44,12 @@ CaliAli runs in `MATLAB` and requires:
 		CaliAli has been tested on Ubuntu 25.10 (Questing Quokka) and worked without problems.
 		- CaliAli cannot convert Inscopix `.isxd` data directly on Linux. Use Inscopix software to export to `.h5`, uncompressed `.avi`, or `.mp4` before running CaliAli.
 
-#### Videos MATLAB cannot read <a id="ffmpeg"></a>
-Which videos MATLAB's `VideoReader` can read depends on the computer. A Mac, for example, cannot read GREY or FFV1 `.avi` files, the formats the Miniscope software writes. When `VideoReader` fails, CaliAli reads the video with [FFmpeg](https://ffmpeg.org) instead:
+#### Reading videos <a id="ffmpeg"></a>
+CaliAli reads `.avi`, `.mp4` and `.m4v` videos with [FFmpeg](https://ffmpeg.org), so they are read the same way on every computer. MATLAB's own `VideoReader` depends on the codecs of the computer: a Mac cannot read GREY or FFV1 `.avi` files, the formats the Miniscope software writes, and on some computers it reads a file wrongly without an error.
 
 - If FFmpeg is installed on the computer, CaliAli uses it.
 - If not, CaliAli downloads it the first time it is needed (FFmpeg 6.1.1, 20 to 30 MB) and prints a green message while it does.
+- If FFmpeg cannot be found or downloaded, CaliAli warns and uses `VideoReader`.
 
 Downloads are checked against a fixed checksum and kept in a folder of your own, not in the CaliAli folder:
 

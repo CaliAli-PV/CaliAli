@@ -6,7 +6,7 @@ function batchConvertVideos(fileList, outputFolder)
 ```
 
 #### Description
-`batchConvertVideos` converts a list of videos into **lossless grayscale MP4 files** using FFmpeg: the one installed on the computer, or one CaliAli downloads the first time (see [Videos MATLAB cannot read](../Installation.md#ffmpeg)). If no list is given, a file picker opens. The converted videos are saved in `outputFolder` or, if none is given, in the folder of the first input file.
+`batchConvertVideos` converts a list of videos into **lossless grayscale MP4 files** using FFmpeg: the one installed on the computer, or one CaliAli downloads the first time (see [Reading videos](../Installation.md#ffmpeg)). If no list is given, a file picker opens. The converted videos are saved in `outputFolder` or, if none is given, in the folder of the first input file.
 
 ##### Function Inputs
 | Parameter Name | Type | Description |

@@ -355,30 +355,36 @@ end
 
 
 function reader = video_reader(fullFileName)
-%% MATLAB's VideoReader where it works; FFmpeg where it does not.
+%% FFmpeg; MATLAB's VideoReader only when FFmpeg cannot be had.
 %
 % VideoReader decodes with what the operating system provides -- Media
 % Foundation and any codec pack on Windows, Apple's AVFoundation on a Mac,
-% GStreamer on Linux -- so which videos it opens depends on the computer, not
-% on CaliAli. A Mac cannot decode GREY or FFV1, the formats the Miniscope
+% GStreamer on Linux -- so what it reads depends on the computer, not on
+% CaliAli. It does not only fail: it can also read a file wrongly without an
+% error. With GStreamer's libav plugin on Linux, a 16-bit FFV1 file comes back
+% as 8 bits, and an H.264 file comes back two frames late after going back to
+% its first frame. A Mac cannot decode GREY or FFV1, the formats the Miniscope
 % software writes, nor Xvid; a stock Linux fails on FFV1, Xvid and H.264.
-% FFmpeg decodes all of them, the same way everywhere.
+% FFmpeg decodes all of them, the same way on every computer.
 %
-% VideoReader is still tried first: it needs nothing installed and is what
-% CaliAli has always used. It is tried up to reading frame 1, because some
-% files open and only then fail to decode. When it fails, the file is read
-% with FFmpeg, which caliali_tool finds on the system or downloads the first
-% time it is needed.
+% So every video is read with FFmpeg, which caliali_tool finds on the system
+% or downloads the first time it is needed. VideoReader is used only when
+% FFmpeg cannot be found or downloaded (a computer without internet), or
+% cannot read the file.
 try
-    v = VideoReader(fullFileName);
-    f0 = read(v, 1);
-    reader.nFrames = v.NumFrames;
-    reader.size = [v.Height, v.Width];
-    reader.fps = v.FrameRate;
-catch ME
-    reader = ffmpeg_video_reader(fullFileName, ME.message);
+    reader = ffmpeg_video_reader(fullFileName);
     return
+catch ME
+    warning('CaliAli:video:noFFmpeg', ...
+        ['%s\nReading %s with MATLAB''s VideoReader instead. What it reads ' ...
+         'depends on the codecs of this computer; see "Machines without ' ...
+         'internet" in the installation docs to set up FFmpeg.'], ME.message, fullFileName);
 end
+v = VideoReader(fullFileName);
+f0 = read(v, 1);
+reader.nFrames = v.NumFrames;
+reader.size = [v.Height, v.Width];
+reader.fps = v.FrameRate;
 if size(f0, 3) == 3
     f0 = rgb2gray(f0);
 end
@@ -393,9 +399,9 @@ reader.read_range = @(s, e) read_video_range(state, s, e);
 end
 
 
-function reader = ffmpeg_video_reader(fullFileName, why)
+function reader = ffmpeg_video_reader(fullFileName)
 ffmpeg = caliali_tool('ffmpeg');
-info = probe_video_ffmpeg(ffmpeg, fullFileName, why);
+info = probe_video_ffmpeg(ffmpeg, fullFileName);
 reader.nFrames = numel(info.times);
 reader.size = info.size;
 reader.fps = info.fps;
@@ -404,7 +410,7 @@ reader.read_range = @(s, e) read_video_range_ffmpeg(ffmpeg, fullFileName, s, e, 
 end
 
 
-function info = probe_video_ffmpeg(ffmpeg, file, why)
+function info = probe_video_ffmpeg(ffmpeg, file)
 %% Size, sample type and the time of every frame, from FFmpeg.
 %
 % THE TIME OF EVERY FRAME, NOT THE FRAME RATE. FFmpeg seeks by time while the
@@ -426,9 +432,6 @@ if isKey(cache, key)
     info = cache(key);
     return
 end
-
-[~, name, ext] = fileparts(file);
-say_green('MATLAB cannot read %s%s (%s). Reading it with FFmpeg.\n', name, ext, why);
 
 % The video stream as FFmpeg describes it, for example
 %   Stream #0:0: Video: ffv1 (FFV1 / 0x31564646), gray16le, 128x96, 10 fps, ...
@@ -583,14 +586,6 @@ if isfile(f)
 end
 end
 
-
-function say_green(varargin)
-if exist('cprintf', 'file')
-    cprintf([0, 0.55, 0], varargin{:});
-else
-    fprintf(1, varargin{:});
-end
-end
 
 
 function batch_size = resolve_batch_size(batch_sz, out_sz, Fds)

@@ -2,11 +2,11 @@ function out = caliali_tool(name)
 %% caliali_tool: Path to FFmpeg or Java; downloads it the first time it is needed.
 %
 % CaliAli needs two programs that MATLAB does not always have:
-%   'ffmpeg' - reads the videos MATLAB's VideoReader cannot: GREY and FFV1 from
-%              the Miniscope software on a Mac, FFV1, Xvid and H.264 on a
-%              Linux without extra GStreamer plugins, most AVI on a Windows
-%              without a codec pack. CaliAli_downsample asks for it only when
-%              VideoReader fails.
+%   'ffmpeg' - reads every video in CaliAli_downsample, the same way on every
+%              computer. MATLAB's VideoReader depends on the computer's
+%              codecs: it cannot read GREY and FFV1 from the Miniscope
+%              software on a Mac, nor most AVI on a Windows without a codec
+%              pack, and with some codecs it reads a file wrongly.
 %   'java'   - MATLAB R2026b and later no longer include Java, and the file
 %              picker (uipickfiles) needs it. caliali_require_java asks for it
 %              and sets MATLAB to use it.
