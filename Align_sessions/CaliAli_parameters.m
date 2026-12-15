@@ -103,6 +103,42 @@ opt.inter_session_alignment.preprocessing=opt.preprocessing;
 %% CNMF-E parameters
 varargin = extend_var(varargin,opt.inter_session_alignment);
 opt.cnmf=CNMFE_parameters(assemble(varargin,module_param,'cnmf',global_param,NameValue_param));
+opt = strings_to_chars(opt);
+end
+
+
+function s = strings_to_chars(s)
+%% Store every text value as a character vector, every path list as a cell of them.
+% A path given in double quotes is a MATLAB string, and the pipeline builds file
+% names by joining text with [ ]: [name '_ds.mat'] with a string name gives a
+% 1x2 string array, not one name, and matfile then fails with "Value must be a
+% scalar". Converting once here lets both kinds of quote be used. input_files and
+% output_files are lists, so a single path, in either kind of quote, becomes a
+% cell of one.
+f = fieldnames(s);
+for k = 1:numel(f)
+    v = s.(f{k});
+    if isstruct(v) && isscalar(v)
+        v = strings_to_chars(v);
+    elseif isstring(v) || iscell(v)
+        v = cell_strings_to_chars(v);
+    end
+    if any(strcmp(f{k}, {'input_files', 'output_files'})) && ischar(v) && ~isempty(v)
+        v = {v};
+    end
+    s.(f{k}) = v;
+end
+end
+
+
+function v = cell_strings_to_chars(v)
+if isstring(v)
+    if isscalar(v), v = char(v); else, v = cellstr(v); end
+    return
+end
+for k = 1:numel(v)
+    if isstring(v{k}) && isscalar(v{k}), v{k} = char(v{k}); end
+end
 end
 
 
