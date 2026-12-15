@@ -20,7 +20,8 @@ function file_path=runCNMFe(in)
 %   - Updates residuals to refine extracted signals.
 %   - Applies optional post-processing steps, including:
 %       - False positive removal.
-%       - Noise scaling and trace detrending.
+%       - Noise scaling, trace detrending and final deconvolution, unless
+%         cnmf.postprocess_traces is false.
 %       - Ordering ROIs based on SNR.
 %   - Saves the updated neuron structure for future analysis.
 %
@@ -58,7 +59,12 @@ cprintf('*Magenta','%1.0f neurons will be initialized.\n', numel(seed_all));
 pause(1) % so users dont miss this message. delete
 neuron.select_data(in);
 neuron.getReady();
-evalin( 'base', 'clearvars -except parin theFiles' );
+fit_pool_to_memory(neuron, numel(seed_all));
+% The base workspace is deliberately left alone. It used to be cleared here,
+% with clearvars -except parin theFiles, because the patched data was cached
+% there and had to be released; the cache now lives in mat_data_cache, so there
+% is nothing of ours in the user's workspace to clear -- and nothing of theirs
+% for us to destroy.
 %% Load parameters stored in .mat file
 
 %% initialize neurons from the video data
@@ -69,22 +75,33 @@ toc
 % neuron.show_contours(0.8, [], neuron.Cn, 0); %
 save_workspace(neuron);
 %% Update components
+cnmf_it=tic;
 cprintf('*blue','----------------Beginning neuron refinement with CMNF----------------\n');
 A_temp=neuron.A;
 C_temp=neuron.C_raw;
 for loop=1:10
+    iteration_tic=tic;
     % estimate the background components
     neuron=CNMF_CaliAli_update('Background',neuron);
     neuron=CNMF_CaliAli_update('Spatial',neuron);
     neuron=CNMF_CaliAli_update('Temporal',neuron);
     %% post-process the results automatically
     neuron.remove_false_positives();
+    % Nothing can be extracted once every neuron is gone: the merges, the next
+    % spatial update and the post-processing all fail on an empty model, each
+    % with an error that says nothing about why.
+    if size(neuron.A, 2) == 0
+        error('CaliAli:cnmf:noNeurons', ['CNMF iteration %d removed every neuron as a ' ...
+            'false positive, so there is nothing to extract.'], loop);
+    end
     neuron.merge_neurons_dist_corr(neuron.show_merge);
     neuron.merge_high_corr(neuron.show_merge,neuron.CaliAli_options.cnmf.merge_thr_spatial);
     neuron.merge_high_corr(neuron.show_merge, [0.9, -inf, -inf]);
 
     dis=dissimilarity_previous(A_temp,neuron.A,C_temp,neuron.C_raw);
     cprintf('-comment','Disimilarity with previous iteration is %.3f\n', dis);
+    cprintf('-comment','CNMF iteration %1.0f completed in %.2f seconds (%1.0f neurons).\n', ...
+        loop, toc(iteration_tic), size(neuron.A,2));
 
     A_temp=neuron.A;
     C_temp=neuron.C_raw;
@@ -94,16 +111,25 @@ for loop=1:10
         break
     end
 end    %% save the workspace for future analysis
+cprintf( '*blue', 'Elepsed time for CNMF iterations: %.3f minutes.\n',  toc(cnmf_it)/60)
 neuron=update_residual_Cn_PNR_batch(neuron);
 save_workspace(neuron);
 
 
 
 %% Optional post-process
-cprintf('*blue','----------------Post-processing extracted traces----------------\n');
-scale_to_noise(neuron);
-neuron.C_raw=detrend_Ca_traces(neuron.sf*2,neuron.C_raw,get_batch_size(neuron));
-neuron = postprocessDeconvolvedTraces(neuron, 'foopsi','ar2',-5);
+if postprocess_traces_enabled(neuron)   % settings: cnmf.postprocess_traces
+    cprintf('*blue','----------------Post-processing extracted traces----------------\n');
+    scale_to_noise(neuron);
+    neuron.C_raw=detrend_Ca_traces(neuron.sf*2,neuron.C_raw,get_batch_size(neuron));
+    if neuron.options.deconv_flag
+        neuron = postprocessDeconvolvedTraces(neuron);   % settings: cnmf.final_deconv_options
+    else
+        neuron.C = neuron.C_raw;   % deconvolution is off: keep the traces as they are
+    end
+else
+    cprintf('*blue','Post-processing of the traces is off: they stay as the iterations left them, in movie units.\n');
+end
 
 
 %% Save results

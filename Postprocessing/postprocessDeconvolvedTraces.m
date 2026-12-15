@@ -35,17 +35,29 @@ function neuron = postprocessDeconvolvedTraces(neuron, method, type, smin)
 % Contact: pablo.vergara.g@ug.uchile.cl  
 % Date: 2025
 
-    % Default values for optional parameters
+    % Default values for optional parameters: the final_deconv_options saved with
+    % the extraction, or foopsi / ar2 / -5 for results from older versions.
+    fo = struct('method', 'foopsi', 'type', 'ar2', 'smin', -5);
+    try
+        saved = neuron.CaliAli_options.cnmf.final_deconv_options;
+        for f = fieldnames(fo)'
+            if isfield(saved, f{1}) && ~isempty(saved.(f{1}))
+                fo.(f{1}) = saved.(f{1});
+            end
+        end
+    catch
+        % no saved settings: keep the defaults above
+    end
     if ~exist('method', 'var')
-        method = 'foopsi';
+        method = fo.method;
     end
 
     if ~exist('type', 'var')
-        type = 'ar2';
+        type = fo.type;
     end
 
     if ~exist('smin', 'var')
-        smin = -5;
+        smin = fo.smin;
     end
 
     % Set deconvolution options
@@ -77,10 +89,17 @@ function neuron = deconv_traces(neuron, deconv_options)
     c = [];
     s = [];
 
-    % Perform deconvolution for each trace using parallel processing
+    % Perform deconvolution for each trace using parallel processing.
+    % OASIS's estimate_time_constant nudges invalid AR roots with randn, so the
+    % same trace could deconvolve differently on every run. Each trace draws from
+    % a stream seeded with its own index: the result no longer depends on the run
+    % or on which worker takes the trace. The caller's random state is restored.
+    rng_caller = rng;
     parfor i = 1:size(cr, 1)
+        rng(i, 'twister');
         [c(i,:), s(i,:), ~] = deconvolveCa(cr(i,:), deconv_options, 'sn', 1);
     end
+    rng(rng_caller);
     % Denoise the deconvolved traces
     [c, s] = denoise_traces(cr, c, s, abs(deconv_options.smin), neuron.sf);
     

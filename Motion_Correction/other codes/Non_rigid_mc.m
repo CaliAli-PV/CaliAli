@@ -1,276 +1,177 @@
-function V = Non_rigid_mc(V, ref, opt)
-%% Non_rigid_mc: Perform non-rigid motion correction using multi-level registration.
+function [V, valid] = Non_rigid_mc(V, ref, opt, valid_in)
+%% Non_rigid_mc: Correct non-rigid motion with NoRMCorre, coarse to fine.
 %
-% This function applies non-rigid motion correction to an input video using a
-% multi-level registration approach. It constructs a pyramid of images (e.g.,
-% blood vessel and neuron projections) and applies log-domain demons registration
-% to align frames while preserving fine details.
-%% Note: This code is experimental and may introduce undesired deformations when adjusting for non-rigid deformation.
+% Runs AFTER Rigid_mc, on data whose whole-frame translation has already been
+% removed. What is left is deformation: parts of the field of view moving
+% differently from each other. NoRMCorre handles that by splitting the frame
+% into a grid of patches and giving each its own rigid shift, bounded by max_dev
+% so a patch cannot depart far from the whole-frame one.
+%
+% ONE LEVEL BY DEFAULT, A PYRAMID ON REQUEST. non_rigid_levels = 1 lays 3
+% patches across each axis and stops. Ask for more and each further level uses a
+% finer grid -- 4, then 5, then 6 -- and registers only the residual the level
+% before it left, with the reference recomputed from the corrected data each
+% time.
+%
+% Measured on a simulated recording with a known 1.5 px rms deformation,
+% reporting the misalignment left behind:
+%
+%   translation only                 1.240 px
+%   3x3 alone                        0.802
+%   4x4 alone                        0.850     a finer grid ALONE is worse
+%   5x5 alone                        0.873
+%   3x3 -> 4x4                       0.794
+%   3x3 -> 4x4 -> 5x5                0.767
+%   3x3 -> 4x4 -> 5x5 -> 6x6         0.713
+%
+% A finer grid on its own loses: each patch holds less signal and its estimate
+% gets noisier. It only pays in a cascade, where the fine level has just a small
+% residual left to find and its noise costs less than what it removes. Hence one
+% coarse level as the default and the pyramid as something to opt into.
+% On the benchmark's deforming recording (Dec 2026, docs/Non_rigid_motion.md)
+% a finer grid alone was about equal to 3x3 (0.75-0.79 against 0.78, a
+% different measure), and the cascade again did best (4 levels 0.62).
+%
+% WHAT THIS REPLACES. This function used to register with a KLT tracker: klt2
+% calls detectMinEigenFeatures and vision.PointTracker, both from the Computer
+% Vision Toolbox, which is not part of every licence. Where it is absent every
+% call threw, a bare catch in get_trans_score turned each into NaN, and the
+% failure surfaced later as interp1 complaining about sample points -- a message
+% with nothing to do with the cause. NoRMCorre needs nothing beyond Image
+% Processing, which the pipeline already requires.
+%
+% ONLY THE REGION VALID IN EVERY FRAME. Rigid_mc fills what its translation
+% shifts in with 0, and those edges move with every frame. 8 of the 9 patches
+% touch a border, so they registered the moving edge: on static frames with
+% borders moving by 4 px rms the patch shifts varied by 0.98 px rms where they
+% should not move at all, against 0.08 px without the borders, and the harm grew
+% with how much a session shook. Given the region Rigid_mc left valid, the warp
+% is now estimated AND applied inside the largest rectangle valid in every
+% frame, so the grid it is estimated on is the grid it is applied on, and the
+% same frames give 0.16 px. Everything outside that rectangle is marked invalid;
+% the crop that follows motion correction discards it anyway.
 %
 % Inputs:
-%   V   - Input video as a 3D array (height x width x frames).
-%   ref - Reference image for initial alignment.
-%   opt - Structure containing registration options.
+%   V   - the video, already translated by Rigid_mc
+%   ref - the reference Rigid_mc used. Kept for the interface; this function
+%         builds its own, because the vessel map that suits a whole-frame shift
+%         is the wrong image for a patch. See highpass_reference.
+%   opt - motion correction options. Reads non_rigid_levels and
+%         non_rigid_highpass_sigma.
+%   valid_in - optional logical [d1 d2], the region Rigid_mc left valid in
+%         every frame. Without it the whole frame is used, as before.
 %
 % Outputs:
-%   V   - Motion-corrected video.
-%
-% Usage:
-%   V_corrected = Non_rigid_mc(V, ref, opt);
+%   V     - the warped video, same class and size
+%   valid - logical [d1 d2], true inside the rectangle every level left real
+%           data in. Derived by putting a frame of ones through the SAME warps,
+%           so whatever happens to the data happens to the mask and no pixel
+%           value is inspected. Outside it V keeps what it was given.
 %
 % Author: Pablo Vergara
-% Contact: pablo.vergara.g@ug.uchile.cl
-% Date: 2025
 
-% Get a pyramid of images (e.g., blood vessel and neuron projections)
+if nargin >= 4 && ~isempty(valid_in) && ~all(valid_in(:))
+    [~, rows, cols] = largest_valid_rectangle(valid_in);
+    [Vc, valid_c] = Non_rigid_mc(V(rows, cols, :), ref, opt);
+    V(rows, cols, :) = Vc;
+    valid = false(size(valid_in));
+    valid(rows, cols) = valid_c;
+    return
+end
 
-fprintf('Appling non-rigid motion correction...\n');
+[d1, d2, ~] = size(V);
+orig_class = class(V);
 
-cprintf('*red',['Non-rigid motion correction is not currenlty supported!. ', ...
-         'Usage is experimental.\n']);
-[X] = get_video_pyramid(V, ref, opt);
+levels = 1;
+if isfield(opt,'non_rigid_levels') && ~isempty(opt.non_rigid_levels)
+    levels = max(1, round(opt.non_rigid_levels));
+end
+sigma = 6;
+if isfield(opt,'non_rigid_highpass_sigma') && ~isempty(opt.non_rigid_highpass_sigma)
+    sigma = opt.non_rigid_highpass_sigma;
+end
 
-% Perform non-rigid motion correction in parallel
-V = NR_motion_correction_parallel(X, V, opt);
+if size(V,3) < 200, binz = size(V,3); else, binz = 200; end
+
+W = single(V);                       % carried in floating point between levels,
+                                     % so repeated warps do not requantise
+rows = 1:d1;                         % the part of the frame W covers; it shrinks
+cols = 1:d2;                         % after every level, see the end of the loop
+
+% NoRMCorre picks the frames for its first template at random from MATLAB's
+% global stream (randperm in normcorre_batch), so without a fixed seed the
+% correction depended on whatever had drawn random numbers earlier in the
+% session. Each level starts from the same seed; the caller's random state is
+% put back afterwards.
+prev_rng = rng;
+restore_rng = onCleanup(@() rng(prev_rng)); %#ok<NASGU>
+for k = 1:levels
+    npatch = k + 2;                  % level 1 is 3x3, level 2 is 4x4, ...
+    [w1, w2, ~] = size(W);
+    [grid_size, mot_uf, max_dev, overlap_pre] = non_rigid_grid_default([w1 w2], npatch);
+
+    % The reference is rebuilt from the CURRENT data, so a later level registers
+    % what is left rather than re-estimating what an earlier one already removed.
+    R = highpass_reference(W, sigma);
+
+    options_nr = NoRMCorreSetParms('d1',w1,'d2',w2,'bin_width',binz, ...
+        'max_shift',20,'iter',1,'correct_bidir',false, ...
+        'grid_size',grid_size,'mot_uf',mot_uf,'max_dev',max_dev, ...
+        'overlap_pre',overlap_pre,'overlap_post',overlap_pre, ...
+        'shifts_method','cubic','boundary','nan', ...
+        'use_windowing',true);
+    % use_windowing tapers each patch before the transform. The correlation is
+    % circular, so the patch's left edge sits next to its right edge and that
+    % seam produces a spurious peak at zero shift -- which is the bias pulling
+    % every estimate toward nothing. Tapering removes the seam, but only works
+    % on an image that is already close to zero-mean, which is the other thing
+    % the high pass is for.
+    options_nr.max_shift(1:2) = min(options_nr.max_shift(1:2), ...
+        patch_shift_limit(grid_size, mot_uf, overlap_pre, [w1 w2], options_nr.min_patch_size));
+
+    fprintf('Non-rigid level %d of %d: %dx%d patches over a %dx%d frame...\n', ...
+        k, levels, npatch, npatch, w1, w2);
+    rng(0, 'twister');
+    tic; [~, shifts, ~] = normcorre_batch(R, options_nr); toc
+
+    W     = apply_shifts(W, shifts, options_nr);
+    probe = apply_shifts(ones(w1, w2, size(W,3), 'single'), shifts, options_nr);
+
+    % KEEP ONLY WHAT EVERY FRAME STILL HOLDS. The warp fills what it pushes out
+    % of frame, and those edges move with every frame, exactly like the borders
+    % the rigid stage leaves. Left in, the next level registered them: on a
+    % recording with no deformation the 4x4 level's shifts varied by 0.79 to
+    % 0.86 px rms and the motion left rose from 0.14 to 0.49 px, and with a
+    % 1.5 px deformation the level failed inside dftregistration_min_max. So
+    % the data is cut to the largest rectangle that is real in every frame
+    % before the next level sees it. PROBE, a frame of ones put through the
+    % SAME warp, says which pixels those are, so no pixel value is inspected.
+    [~, r, c] = largest_valid_rectangle(all(probe >= 1 - 1e-4 & ~isnan(probe), 3));
+    W = W(r, c, :);
+    rows = rows(r);
+    cols = cols(c);
+end
+
+valid = false(d1, d2);
+valid(rows, cols) = true;
+V(rows, cols, :) = cast(W, orig_class);
 end
 
 
-function V = NR_motion_correction_parallel(X, V, opt)
-% NR_motion_correction_parallel performs parallel non-rigid motion correction.
+function lim = patch_shift_limit(grid_size, mot_uf, overlap, frame_size, min_patch_size)
+%% The largest whole-frame shift every patch of this grid can still represent.
 %
-%   V = NR_motion_correction_parallel(X, V, opt)
-%
-%   This function performs non-rigid motion correction on a video in parallel
-%   by dividing it into smaller batches and registering each batch independently.
-%
-%   Inputs:
-%       X   - 4D array of images (pyramid) used for registration.
-%       V   - Input video as a 3D array.
-%       opt - Structure containing registration options.
-%
-%   Outputs:
-%       V   - Motion-corrected video.
-
-% Calculate translation scores on the last level of the pyramid (neurons by default)
-[ms1, ~] = get_trans_score(mat2gray(squeeze(X(:,:,1,:))), [], 1, 1, 0.3);
-
-% Distribute the video into smaller batches for parallel processing
-[MS, G, V] = distribute(X, V, ms1, opt.non_rigid_batch_size);
-
-% Perform motion correction on each batch in parallel
-V = MC_in(MS, G, V, opt.non_rigid_options);
-
-
-end
-
-
-function [MS, G, Vc] = distribute(X, V, ms, win)
-% distribute divides a video into smaller batches for parallel processing.
-%
-%   [MS, G, Vc] = distribute(X, V, ms, win)
-%
-%   This function divides a video into smaller batches based on motion scores
-%   and a specified window size.
-%
-%   Inputs:
-%       X   - 4D array of images (pyramid) used for registration.
-%       V   - Input video as a 3D array.
-%       ms  - Motion scores used to determine batch boundaries.
-%       win - 2-element vector specifying the minimum and maximum batch size.
-%
-%   Outputs:
-%       MS  - Cell array of motion scores for each batch.
-%       G   - Cell array of image pyramids for each batch.
-%       Vc  - Cell array of video batches.
-
-disp('Distributing video in small batches...');
-
-% Identify regions of low motion to define batch boundaries
-v = movmedian(ms < prctile(ms, 50), 50) > 0.5;
-v(1:win(2):end) = 0;  % Ensure minimum spacing between batches
-CC = bwlabel(v);  % Label connected components
-
-% Remove small regions to ensure minimum batch size
-rp = regionprops(logical(CC), 'area');
-for i = 1:max(CC)
-    if rp(i).Area < win(1)
-        CC(CC == i) = 0;
-        CC(CC > i) = CC(CC > i) - 1;
-    end
-end
-
-% Fill gaps between batches using nearest neighbor interpolation
-CC(CC == 0) = nan;
-CC = fillmissing(CC, 'nearest');
-
-% Distribute the video and image pyramids into batches
-for i = 1:max(CC)
-    MS{i} = ms(CC == i);
-    G{i} = X(:,:,:,CC == i);
-    Vc{i} = V(:,:,CC == i);
-end
-end
-
-
-function V = MC_in(MS, G, V, opt)
-% MC_in performs motion correction within each batch.
-%
-%   [V, G] = MC_in(MS, G, V, opt)
-%
-%   This function performs motion correction within each batch of a video
-%   using the provided registration options.
-%
-%   Inputs:
-%       MS  - Cell array of motion scores for each batch.
-%       G   - Cell array of image pyramids for each batch.
-%       V   - Cell array of video batches.
-%       opt - Structure containing registration options.
-%
-%   Outputs:
-%       V   - Cell array of motion-corrected video batches.
-%       G   - Cell array of registered image pyramids.
-
-% Perform motion correction within each batch in parallel
-disp('Performing non-rigid motion correction...');
-parfor k = 1:length(MS)
-    D{k} = batch_register(G{k},opt, MS{k});  % Register the batch
-end
-
-% Warp the video frames based on the calculated displacement fields
-
-D=cat(4,D{:});
-
-D(:,:,1,:) = imgaussfilt3(squeeze(D(:,:,1,:)),[0.5,0.5,2]);
-D(:,:,2,:) = imgaussfilt3(squeeze(D(:,:,2,:)),[0.5,0.5,2]);
-
-V=cat(3,V{:});
-
-for i = progress(1:size(D,4),'Title','Applying shifts')
-    V(:,:,i) = imwarp(V(:,:,i), D(:,:,:,i), 'FillValues', 0);
-end
-
-end
-
-
-function [D] = batch_register(G,opt, MS)
-% batch_register registers a batch of images to a reference image.
-%
-%   [O, D, V] = batch_register(G, V, opt, T)
-%
-%   This function registers a batch of images to a reference image using
-%   log-domain demons registration.
-%
-%   Inputs:
-%       G   - 4D array of images to register.
-%       V   - 3D array of video frames corresponding to the images.
-%       opt - Structure containing registration options.
-%       MS   - Motions scores.
-%
-%   Outputs:
-%       O   - 4D array of registered images.
-%       D   - 4D array of displacement fields.
-%       V   - 3D array of registered video frames.
-
-[~, ix] = min(MS);  % Find the frame with the lowest motion score
-
-ref=G(:,:,:,ix);
-[d1,d2,~,d4]=size(G);
-D=zeros(d1,d2,2,d4);
-thr=prctile(G(G>0),5);
-[~,order]=sort(abs((1:d4)-ix),'ascend');
-
-for i = 1:numel(order)
-    [~, temp(:,:,:,i), D(:,:,:,order(i))] = MR_Log_demon(ref,G(:,:,:,order(i)), opt);
-    temp(temp<thr)=nan;
-    ref=mean(temp,4,'omitnan');
-end
-
-end
-
-
-function X = get_video_pyramid(Y, ref, opt)
-% get_video_pyramid creates a pyramid of images for registration.
-%
-%   X = get_video_pyramid(Y, ref, opt)
-%
-%   This function creates a pyramid of images (e.g., blood vessel and neuron
-%   projections) based on the specified order in the options.
-%
-%   Inputs:
-%       Y   - Input video as a 3D array.
-%       ref - Reference image utilized during translations. This is to
-%       avoid recalculating this projections.
-%       opt - Structure containing registration options.
-%
-%   Outputs:
-%       X   - 4D array of images (pyramid).
-
-order = opt.non_rigid_pyramid;  % Get the desired order of projections
-
-% If the reference projection used during translation is 'BV'
-if strcmp(opt.reference_projection_rigid, 'BV')
-    BV = ref;  % Assign the reference image to BV
-    if ismember('neuron', order)|| ismember('centroid', order)  % If 'neuron' is in the order
-        Neu = CaliAli_remove_background(Y, opt);  % Calculate neuron projection
-        se=strel("disk",2);
-        Neu=v2uint8(Neu);
-        Neu(Neu>100)=100;
-        Neu=v2uint8(Neu);
-        Neu(Neu<30)=0;
-        parfor i=1:size(Neu,3)
-            temp=Neu(:,:,i);
-            temp=imopen(temp,se);
-            Neu(:,:,i)=adapthisteq(temp,"distribution","exponential");
-        end
-
-    else
-        Neu = [];  % Otherwise, set Neu to empty
-    end
-    clear ref;  % Delete the original reference image
-
-    % If the reference projection used during translation is 'neuron'
-elseif strcmp(opt.reference_projection_rigid, 'neuron')
-    Neu = ref;  % Assign the reference image to Neu
-    if ismember('BV', order)  % If 'BV' is in the order
-        BV = CaliAli_get_blood_vessels(Y, opt);  % Calculate blood vessel projection
-    else
-        BV = [];  % Otherwise, set BV to empty
-    end
-    clear ref;    % Delete the original reference image
-end
-
-if  ismember('centroid', order)
-    Neu=v2uint8(Neu);
-    thr=prctile(Neu(Neu>0),5);
-    for i=progress(1:size(Neu,3),'Title','Getting centroids')
-        img=Neu(:,:,i)>thr;
-        stats = regionprops(img, 'Centroid'); % Get centroids of blobs
-
-        % Create an empty image and mark centroids
-        dot_img = false(size(img));
-
-        for k = 1:length(stats)
-            centroid = round(stats(k).Centroid); % Get integer centroid
-            dot_img(centroid(2), centroid(1)) = 1; % Mark as a dot
-        end
-        centroid_img(:,:,i) = adapthisteq(imgaussfilt(single(dot_img),2),'NumTiles',[4 4],'ClipLimit',0.8);
-    end
-end
-
-X = [];  % Initialize the image pyramid
-order=flip(order);
-% Construct the pyramid based on the specified order
-for i = 1:numel(order)
-    switch order{i}
-        case 'BV'
-            X = cat(4, X, v2uint8(BV));  % Concatenate BV along the 4th dimension
-        case 'neuron'
-            X = cat(4, X,Neu);  % Concatenate Neu along the 4th dimension
-        case 'centroid'
-            X = cat(4,X,v2uint8(centroid_img));
-    end
-end
-
-% Permute the dimensions for proper registration
-X = permute(X, [1, 2, 4, 3]);
+% NoRMCorre first registers the whole frame, within max_shift, and then searches
+% each patch within max_dev of that shift. A patch n pixels across represents
+% shifts of about n/2 at most. When the whole-frame shift lies beyond that, the
+% patch's search window holds nothing, the peak search comes back empty, and
+% normcorre_batch fails inside dftups ("Arrays have incompatible sizes"). It did
+% on a simulated recording with a 6 px deformation whose rigid correction had
+% left a few frames 20 to 30 px off. Capping max_shift at what the smallest
+% patch represents keeps every window non-empty; on a recording rigid correction
+% handled, the residual shift is far below the cap and nothing changes.
+[xs, xf, ys, yf] = construct_grid(grid_size, mot_uf, frame_size(1), frame_size(2), 1, min_patch_size);
+n1 = min(min(xf + overlap(1), frame_size(1)) - max(xs - overlap(1), 1) + 1);
+n2 = min(min(yf + overlap(2), frame_size(2)) - max(ys - overlap(2), 1) + 1);
+lim = max(1, floor([n1 n2]/2) - 1);
 end

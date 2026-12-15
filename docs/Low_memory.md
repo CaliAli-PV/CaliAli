@@ -16,15 +16,26 @@ CaliAli_options = CaliAli_demo_parameters();
 
 For details on how CaliAli expects parameters to be defined and parsed, see [Recommended Parameter Workflow](Parameters.md#parameter-workflow).
 
-`'auto'` estimates a chunk size from available memory. If needed, override with a numeric value.
+`batch_sz` accepts:
 
-Select `batch_sz` based on available system memory and video dimensions. For 512×512 pixel videos:
+| Value | What it does |
+|-------|--------------|
+| `'auto'` (default) | Picks a chunk size from your memory and frame size, and never asks for more memory than is currently free. |
+| a number, e.g. `2000` | Number of frames per chunk. The minimum is 1000; a smaller number is raised to 1000 with a warning. |
+| `'all_frames'` | No chunking: each step loads the whole recording at once. |
+| `'per_session'` | One chunk per session, so no chunk spans two sessions. |
 
-| System RAM | `'auto'` estimate | Manual override guidance |
-|------------|-------------------|--------------------------|
-| 8 GB       | ≈ 900 frames      | Stay ≤ 1000 if you see swapping |
-| 16 GB      | ≈ 1700 frames     | 1500–2500 works well     |
-| 32 GB      | ≈ 3300 frames     | 3000–5000 for faster runs |
-| 64 GB+     | ≥ 6500 frames     | Increase gradually if monitoring memory |
+`batch_sz = 0` from older scripts still works as before.
 
-Setting `batch_sz = 0` disables chunking, matching legacy behaviour. :material-information-outline:{ title="CaliAli_demo_parameters now leaves batch_sz at 'auto'. Set a numeric value if the heuristic overshoots for your hardware." }
+During neuron extraction, a chunk never spans two sessions, with any setting except `'all_frames'`: each session is split into equal chunks, and a session shorter than the chunk size is one chunk. Sessions recorded on different days can differ in brightness, and a chunk holding parts of two such sessions loses most of its neurons. If you switch off detrending and neuron enhancement, avoid `'all_frames'` for the same reason.
+
+For 512×512 pixel videos, `'auto'` picks about:
+
+| System RAM | `'auto'` (frames) |
+|------------|-------------------|
+| 8 GB       | 1000 (the minimum) |
+| 16 GB      | ≈ 1200            |
+| 32 GB      | ≈ 2400            |
+| 64 GB+     | ≥ 4800            |
+
+These are upper limits: `'auto'` picks the largest safe size, and fewer frames when part of the memory is already in use, for example by other programs. Set a smaller number only if MATLAB runs out of memory. During extraction, CaliAli also starts fewer parallel workers when memory is short, and tells you why.

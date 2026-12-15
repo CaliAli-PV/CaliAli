@@ -4,20 +4,22 @@
     Yes. Use the scripted workflow shown in [Getting Started](Getting_started.md#no-gui-workflow).
 
 <a id="downsample-functions"></a>
-??? Question "What is the difference between `CaliAli_downsample()` and `CaliAli_downsample_batch()`?"
-    `CaliAli_downsample()` is the older, more established implementation.
-    `CaliAli_downsample_batch()` is the newer implementation and is designed to handle both chunked and non-chunked processing automatically.
+??? Question "What happened to `CaliAli_downsample_batch()`?"
 
-    The long-term plan is to use the batch implementation as the default downsampling path. Both functions are currently kept in the codebase while `CaliAli_downsample_batch()` continues to be validated across more datasets.
+    There used to be two downsamplers. `CaliAli_downsample()` loaded a whole
+    recording and cast it to `uint8`, which clipped `uint16` and floating-point
+    data: every value above 254 became 255. `CaliAli_downsample_batch()` read in
+    chunks.
 
-    Practical recommendation:
-
-    1. Prefer `CaliAli_downsample_batch()` (especially for large recordings).
-    2. If you hit unexpected behavior, fall back to `CaliAli_downsample()` and report the issue.
-
+    The clipping version has been removed, and the batch implementation is now
+    `CaliAli_downsample()`. It handles both chunked and non-chunked processing,
+    so there is nothing to choose between. It stores the video in the data type
+    set by `output_class` (`uint16` by default); see
+    [Bit depth](Downsampling.md#output-class). Existing calls to
+    `CaliAli_downsample_batch()` still work and print a deprecation warning.
 
 ??? Question "What if my video sessions are split into multiple video files (common for UCLA recordings)?"
-    Data acquired with the UCLA Miniscope is often divided into multiple `.avi` videos—select the entire folder instead of individual files.
+    Data acquired with the UCLA Miniscope is often divided into multiple `.avi` videos—select each session's folder instead of individual files.
     CaliAli automatically finds every file matching the configured `file_extension`, treats them as segments from the same session, and concatenates them into a single `.mat` file for streamlined processing.
     Learn more in [Processing Split Data](Processing_split_data.md).
 
@@ -29,7 +31,7 @@
     First checks:
 
     1. Confirm downsampling, motion correction, and alignment completed successfully.
-    2. Use the chunked workflow (`CaliAli_downsample_batch`) and set `batch_sz` following [Recommended Parameter Workflow](Parameters.md#parameter-workflow).
+    2. Use `CaliAli_downsample` and set `batch_sz` following [Recommended Parameter Workflow](Parameters.md#parameter-workflow).
     3. Try a smaller numeric `batch_sz`.
     4. Test a shorter subset to isolate which step fails.
 
@@ -71,12 +73,11 @@
     Make sure split videos from the same session are not processed as independent sessions.
     See [Processing Split Data](Processing_split_data.md).
 
-??? Question "The non-rigid motion correction module in CaliAli is deprecated. Can I use CaImAn or Suite2p for motion correction?"
+<a id="external-mc"></a>
+??? Question "Can I use CaImAn or Suite2p for motion correction instead of CaliAli?"
     Yes, you can.
 
-    If you use external motion-correction tools, make sure the output videos do not contain black-border artifacts.
-    The CaliAli motion-correction module removes these automatically, but external workflows may leave them in place.
-    Black borders can negatively affect inter-session alignment.
+    External tools can leave padded black borders around the frame. CaliAli removes borders that are the same in every frame when you run the steps below. If a border changes from frame to frame, CaliAli cannot tell it from dark tissue: it reports it in the command window (`Uncropped border in ...`), and you should crop it before alignment.
 
     After motion correction with another tool:
 
@@ -107,12 +108,14 @@
 
 <a id="output-files"></a>
 ??? Question "Where are outputs saved, and what do suffixes mean?"
-    Typical outputs are saved next to input files:
+    Each step saves its output next to its input file and adds a suffix to the name:
 
-    1. `_ds.mat`: downsampled
-    2. `_mc.mat`: motion-corrected
-    3. `_det.mat`: detrended/intermediate alignment products
-    4. `_Aligned.mat`: aligned/concatenated sessions
+    1. `_ds.mat`: downsampled, one per video.
+    2. `_con.mat`: one per session folder, when you select folders of [split videos](Processing_split_data.md). It joins that folder's `_ds.mat` files and is saved next to the session folder.
+    3. `_mc.mat`: motion-corrected.
+    4. `_det.mat`: detrended, with the projections used for alignment.
+    5. `_Aligned.mat`: all sessions aligned and concatenated in one file, named after the last session (for example `Session_3_ds_mc_Aligned.mat`).
+    6. `<file name>_source_extraction/`: a folder with the CNMF-E results and [checkpoints](extraction.md#chk), named after the file you extracted from.
 
 ??? Question "Do I still need to visually inspect outputs?"
     Yes. Always check motion correction and alignment quality before CNMF-E extraction.

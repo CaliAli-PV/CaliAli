@@ -8,6 +8,9 @@ function Check_initialization_parameters(CaliAli_options)
 if ~isfield(CaliAli_options, 'inter_session_alignment') || ...
         ~isfield(CaliAli_options.inter_session_alignment, 'Cn')  || isempty(CaliAli_options.inter_session_alignment.Cn) || ...
         ~isfield(CaliAli_options.inter_session_alignment, 'PNR') || isempty(CaliAli_options.inter_session_alignment.PNR)
+    warning(['The correlation (Cn) and PNR projections are not in CaliAli_options. They are ' ...
+        'calculated by CaliAli_align_sessions (or detrend_batch_and_calculate_projections), ' ...
+        'which must be run first. Select the ''_Aligned'' or ''_det'' .mat file that contains them.']);
     the_file = uipickfiles('num',1,'FilterSpec', '*.mat','Prompt','Choose target .mat file');
     try
         CaliAli_options=CaliAli_load(the_file{1},'CaliAli_options');
@@ -54,6 +57,6 @@ cprintf('*magenta', 'The number of neurons to be initialized is ');
 cprintf('*red', '%d.\n', I);
 cprintf('magenta', 'This is the maximum number of neurons that can be extracted.\n');
 cprintf('blue', 'If this number does not seem correct, run:\n');
-cprintf('_comment', 'CaliAli_set_initialization_parameters(CaliAli_options);\n');
+cprintf('_comment', 'CaliAli_set_initialization_parameters();\n');
 
 end

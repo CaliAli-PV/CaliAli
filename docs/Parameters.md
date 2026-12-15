@@ -21,7 +21,7 @@ The parameters utilized by each submodule is determine on a `CaliAli_options` st
 ◼ CaliAli_options
 ├─ downsampling
 │  ├─ BVsize
-│  │  Value: [1.5 2.25]
+│  │  Value: [3 4.5]
 │  ├─ file_extension
 │  │  Value: 'avi'
 │  └─ ...
@@ -34,7 +34,7 @@ The parameters utilized by each submodule is determine on a `CaliAli_options` st
 └─ ...
 ```
 
-The default set of parameters can be obtained with `CaliAli_demo_parameters();` function.
+`CaliAli_parameters()` returns the default values. `CaliAli_demo_parameters()` returns the values used for the demo data, which differ from the defaults in three places: `spatial_ds = 2` (default 1), `min_corr = 0.2` (default 0.1) and `min_pnr = 4` (default 6).
 
 ---
 
@@ -43,7 +43,7 @@ The default set of parameters can be obtained with `CaliAli_demo_parameters();` 
 The recommended way to set parameters is:
 
 1. Edit `CaliAli_demo_parameters.m` to define or update `params`.
-2. Generate the nested `CaliAli_options` structure with `CaliAli_options = CaliAli_parameters(params);`.
+2. Generate the nested `CaliAli_options` structure with `CaliAli_options = CaliAli_demo_parameters();`.
 3. Use the generated `CaliAli_options` in each module.
 
 This keeps parameter updates consistent across the full pipeline.
@@ -80,9 +80,52 @@ The function [CaliAli_demo_parameters()](Functions_doc/CaliAli_demo_parameters.m
 
 ---
 
+##### 3️⃣ One flat namespace, projected into each module <a id="per-step"></a>
+
+Parameters are set **once**, in a flat structure, and `CaliAli_parameters` copies
+each one into every module that uses it:
+
+```matlab
+params.batch_sz = 250;                    % set once
+CaliAli_options = CaliAli_parameters(params);
+CaliAli_options.downsampling.batch_sz             % 250
+CaliAli_options.motion_correction.batch_sz        % 250
+CaliAli_options.inter_session_alignment.batch_sz  % 250
+```
+
+A value can also be set for **one stage only**, by writing it into that stage's
+substructure:
+
+```matlab
+CaliAli_options.motion_correction.batch_sz = 250;   % motion correction only
+```
+
+That setting is kept, and the other modules are unaffected. Every stage
+re-parses the options as it runs, and a per-module value survives each re-parse.
+
+When the same parameter is set in more than one place, the most specific wins:
+
+| | |
+|---|---|
+| lowest | inherited from the stage before |
+| | the value stored in that module |
+| | a top-level field, i.e. a pipeline-wide setting |
+| highest | a name/value pair passed to `CaliAli_parameters` |
+
+```matlab
+CaliAli_parameters(CaliAli_options, 'batch_sz', 250)   % every module
+```
+
+One detail worth knowing: an **empty** top-level value is treated as "not set"
+rather than as a setting. Several parameters start empty and are computed —
+`gSig` from `spatial_ds`, `BVsize` from `gSig` — and the computed value has to
+reach the later stages.
+
+---
+
 #### Adjusting CaliAli Parameters.
 
-CaliAli requires setting 33 parameters. However, in practice you only need to strictly focus on three: 
+CaliAli has many parameters, but in practice you only need to focus on three:
 
 1. Frame rate: `sf`
 2. Neuron filtering size: `gSig` which correspond to 1/5 of the average neuron size in pixels. If left empty, CaliAli now assigns `gSig = 5 / spatial_ds`, which matches the demo data and works well for non-downsampled videos.

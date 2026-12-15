@@ -1,5 +1,35 @@
 # Version History <a id="vh"></a> 
 
+## CaliAli 1.5.0 Release Notes — December 2026
+
+- **Bright signals are no longer clipped**: Downsampling capped 12- and 16-bit videos at 8-bit, so all bright signals ended up with the same value. CaliAli now keeps the original brightness range; see [Bit depth](Downsampling.md#output-class).
+- **Dead pixels and dropped frames**: A few dead pixels on the camera could make motion correction fail without warning, and dropped frames were never detected. CaliAli now finds and repairs both automatically; see [Camera defects](Downsampling.md#defects).
+- **Videos motion-corrected in other software**: These files can carry padded borders and differ in size between sessions, which corrupted the alignment. CaliAli now matches the session sizes and removes borders that are the same in every frame; borders that change from frame to frame are reported so you can crop them; see [Can I use CaImAn or Suite2p for motion correction?](FAQ.md#external-mc) in the FAQ.
+- **Less field of view lost**: Dark pixels near the edge of the frame were mistaken for empty borders and cropped away. CaliAli now crops only real borders.
+- **New non-rigid motion correction**: The previous non-rigid method was never fully validated and in many cases created alignment artifacts. It has been replaced by the NoRMCorre engine and is still off by default; see [Non-rigid motion correction](Motion_correction.md#non-rigid) for how to turn it on.
+- **Fewer out-of-memory crashes**: The automatic batch size and the number of parallel workers ignored how much memory was actually free. Both now adjust to the free memory; see [Low-Memory Processing](Low_memory.md).
+- **Interrupted and repeated runs**: Re-running a step on a finished folder crashed, resuming after an interruption skipped the final cropping step, and small output files could be deleted as if they were broken. All three are fixed.
+- **Your MATLAB workspace**: Running extraction erased the variables in your workspace. It no longer touches your workspace.
+- **Correct residuals**: The residual movie in `play_movie` and the residual image used to find missed neurons removed too much signal. Both are now correct.
+- **Cleaner edges after motion correction and alignment**: The motion-corrected and aligned videos kept a one-pixel border whose brightness changed with the motion or differed between sessions, which made neuron extraction less accurate. That border is now cropped.
+- **Same correlation image whatever the frame size**: On small frames, the correlation image used to align sessions and to find neurons could change by a factor of two when the frame lost a single pixel at its border. It now stays the same.
+- **Memory settings reach neuron extraction**: With `batch_sz = 'all_frames'`, neuron extraction still ran one session at a time, and with `'auto'` its chunk size was decided during alignment. Extraction now uses the setting as you gave it, and fixes its chunks when it starts, so a change in free memory part way through cannot change them.
+- **Detrending off**: With `detrend = 0`, extraction stopped with an error after the main iterations, and the noise of every pixel was overestimated in proportion to its brightness, which damaged the video before extraction. Both are fixed.
+- **Slow signals**: The extraction removes slow activity. The new `extract_slow_traces()` reads traces that keep it, using the neurons a standard extraction found; see [Slow signals](Slow_signals.md). The final detrending of the traces can also be turned off with `postprocess_traces = false`.
+- **Reading videos**: GREY and FFV1 videos from the Miniscope software could not be read on a Mac, many formats failed on Windows without a codec pack or on Linux, and on some computers MATLAB read a video wrongly without an error. CaliAli now reads every video with FFmpeg, which it downloads the first time if it is not installed; see [Reading videos](Installation.md#ffmpeg).
+- **Reading TIFF files**: TIFF files are read with a compiled reader, which makes downsampling about twice as fast (a 5.8 GB TIFF: 212 s instead of 471 s). Stacks over 4 GB saved by ImageJ, which store every frame after the first page, are now read in full; before, only their first frame was read.
+- **MATLAB R2026b without Java**: The file picker stopped CaliAli on R2026b, which no longer includes Java. CaliAli now sets Java up the first time it is needed; see [Installation](Installation.md#requirement).
+- **File paths in double quotes**: A path written in double quotes (`"C:\data\video.avi"`, a MATLAB string) stopped downsampling with "Value must be a scalar". Paths can now be written in single or double quotes.
+- **Settings go where you put them**: A setting made for a single step was silently overwritten, and passing several settings at once to `CaliAli_parameters` gave an error. Both now work; see [Setting CaliAli Parameters](Parameters.md#per-step).
+- **One downsampling function**: Two downsampling functions gave different results on the same video. `CaliAli_downsample()` now handles every case, and `CaliAli_downsample_batch()` still works; see [Downsampling](Downsampling.md).
+- **Clearer memory settings**: `batch_sz = 0` meant different things in different steps. You can now choose `'auto'`, `'all_frames'` or `'per_session'`, and `0` still works as before; see [Low-Memory Processing](Low_memory.md).
+
+!!! warning "If you have existing scripts"
+    - `background_model`: `'svd'` and `'nmf'` were built for two-photon data and crashed during extraction. CaliAli now warns you and uses `'ring'`; see [Extraction](extraction.md#background-model).
+    - `output_class`: values other than `'uint8'`, `'uint16'` or `'uint32'` crashed late in extraction. They are now rejected as soon as you set them; see [Bit depth](Downsampling.md#output-class).
+
+---
+
 ## CaliAli 1.4.8 Release Notes — March 2026
 
 - **Easier processing for large datasets**: Added batch downsampling support so long recordings can be processed in smaller chunks with lower memory risk.

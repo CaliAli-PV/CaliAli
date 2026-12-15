@@ -10,11 +10,13 @@ if ~exist(nam, 'file')
 end
 file_name = get_fullname(nam);
 
-if ~exist('patch_dims', 'var')
-    patch_dims = [];
+if ~exist('patch_dims', 'var') || isempty(patch_dims)
+    patch_dims = [64, 64];
 end
 if ~exist('w_overlap', 'var') || isempty(w_overlap)
-    w_overlap = 10;
+    % A fraction of the patch, not a fixed pixel count. 10 px was meaningless
+    % against an unknown patch size; see patch_overlap_default.
+    w_overlap = patch_overlap_default(patch_dims);
 end
 if ~exist('memory_size_per_patch', 'var') || isempty(memory_size_per_patch)
     memory_size_per_patch = 10;
@@ -33,6 +35,13 @@ end
 dims = get_data_dimension(file_name);
 d1 = dims(1); d2 = dims(2); T = dims(3);
 
+% BZ is only reported, not used to split anything here, but it arrives as the
+% raw setting and may be one of the named modes. Resolve it so the message shows
+% a frame count rather than the word 'auto' run through min().
+bz = compute_auto_batch_size(bz, [], [d1, d2]);
+if bz <= 0
+    bz = T;     % 'all_frames' / 'per_session' / legacy 0
+end
 bz=min([bz,T]);
 
 fprintf('\nEach batch has %d X %d pixels X %d frames. \nLoading each batch (double precision) requires %.3f GB RAM\n\n', d1, d2, bz, (d1*d2*bz)/(2^27)*2);
@@ -78,7 +87,9 @@ if nc_patch <= 1
 else
     patch_idx_c = ceil(linspace(1, d2, nc_patch+1));
     if diff(patch_idx_c(1:2))<min_patch_width
-        patch_idx_c = 1:min_patch_width:d2;
+        % A scalar step, as the row branch ends up using: a vector colon
+        % operand is an error in recent MATLAB. Both entries are equal.
+        patch_idx_c = 1:min_patch_width(2):d2;
         patch_idx_c(end) = d2;
     end
 end

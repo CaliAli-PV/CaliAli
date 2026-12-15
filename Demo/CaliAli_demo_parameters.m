@@ -19,7 +19,14 @@ function params=CaliAli_demo_parameters()
 % Date: 2025
 
 % --- Data Preprocessing ---
-params.batch_sz = 'auto';        % Maximum frames to load at each time. Auto detect
+params.batch_sz = 'auto';        % Frames loaded at a time. Either a number of
+                                 %  frames or one of three named modes:
+                                 %   'auto'        size it from the free memory
+                                 %   'all_frames'  the whole recording at once
+                                 %   'per_session' one batch per session, so no
+                                 %                 batch crosses a session border
+                                 %  0 still works and is kept only so older
+                                 %  scripts keep running.
 params.gSig = [];                % Gaussian filter size for neurons (pixels)
 params.sf = 10;                  % Frame rate (fps)
 params.BVsize = [];              % Size of blood vessels (pixels), 
@@ -28,7 +35,7 @@ params.BVsize = [];              % Size of blood vessels (pixels),
 params.spatial_ds = 2;           % Spatial downsampling factor
 params.temporal_ds = 1;          % Temporal downsampling factor
 
-params.neuron_enhance = true;   % Enhance neurons using MIN1PIE background subtraction
+params.neuron_enhance = true;   % Enhance neurons using MIN1PIPE background subtraction
 params.noise_scale = true;      % Scale noise for each pixel
 params.detrend = 1;             % Detrending window (seconds). 0 = no detrending
 params.file_extension = 'avi';  % if a folder is selected instead of a single video file, 
@@ -40,9 +47,9 @@ params.force_non_negative_tolerance = 20;    % Allow pixel values to go negative
 
 % --- Motion Correction ---
 params.do_non_rigid = false;       % Perform non-rigid motion correction?
+params.non_rigid_levels = 1;       % Non-rigid grid levels: 1 = 3x3, each extra level adds a finer grid.
+                                   %  The first setting to raise (2, then 3) if motion artifacts remain.
 params.reference_projection_rigid = 'BV';  % Use blood vessels as reference for rigid correction
-params.non_rigid_pyramid = {'BV', 'BV', 'neuron'}; % Multi-level registration pyramid
-params.non_rigid_batch_size = [20, 60]; % Frame range for parallel processing
 
 
 
@@ -67,9 +74,14 @@ params.deconv_options = struct(...    % Deconvolution options
     'optimize_b', true, ...          % Optimize baseline
     'max_tau', 100);                 % Max decay time (frames)
 
-params.background_model = 'ring';    % Background model
+params.background_model = 'ring';    % Background model. Ring is the only one
+                                     %  supported: the svd and nmf models come
+                                     %  from CNMF-E, were written for two-photon
+                                     %  data, and do not work with the batched
+                                     %  extraction CaliAli uses. Setting either
+                                     %  warns and falls back to ring.
 params.nb = 1;                       % Number of background components
-params.bg_neuron_factor = 1.5;       % 
+params.bg_neuron_factor = 1.5;       % Ring radius as a multiple of gSiz
 params.ring_radius = [];             % Will be calculated later
 params.num_neighbors = [];           % Number of neighbors for each neuron
 params.bg_ssub = 2;                  % Background downsampling factor

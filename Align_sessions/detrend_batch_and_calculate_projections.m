@@ -40,12 +40,30 @@ if isempty(opt.input_files)
     opt.input_files = uipickfiles('FilterSpec','*.mat');
 end
 
+% Sensor defects, for a recording that entered the pipeline late. In the standard
+% path this already happened at downsampling, on raw frames, and the record kept
+% in each file makes this a no-op. A file motion-corrected outside CaliAli, or
+% downsampled by an older version, is caught here instead. It must run BEFORE the
+% output files are sized, because removing a border changes the frame.
+CaliAli_options = CaliAli_repair_defects(opt.input_files, CaliAli_options, 'detrending');
+
 apply_crop_on_disk_backward_compatibility(opt.input_files,CaliAli_options);
 
+% create_batch_list returns the RESOLVED frame count, which this stage works
+% with. Writing that back over a named mode would erase which mode it was:
+% 'all_frames' and 'per_session' both resolve to 0 here, and 'auto' to whatever
+% the free memory allowed at this moment, while extraction, which reads the
+% setting from the aligned file, has to tell them apart and size its own
+% batches. So the options this stage stores keep the setting as given.
+batch_setting = opt.batch_sz;
 [opt.input_files,opt.batch_sz] = create_batch_list(opt.input_files, opt.batch_sz,'_det');
-CaliAli_options.inter_session_alignment.batch_sz=opt.batch_sz;
 
-[process_flags,out_pre] = pre_allocate_outputs(opt.input_files,'_det');
+% Detrending CREATES values outside the source range -- background removal adds
+% an offset before clipping -- so this stage may want more headroom than it was
+% given. resolve_stage_class honours output_class if set, otherwise keeps the
+% incoming class.
+det_class = resolve_stage_class(opt, first_det_input(opt.input_files));
+[process_flags,out_pre] = pre_allocate_outputs(opt.input_files,'_det',det_class);
 try
     % Initialize the options structure for further use
     opt_g = opt;
@@ -83,7 +101,7 @@ try
             % Load the data from the input file
             Y = CaliAli_load(opt_g.input_files{k}, 'Y');
             if intra_sess_tag
-                [Y, P2, R, opt] = get_projections_and_detrend(Y, opt_g);
+                [Y, P2, R, opt] = get_projections_and_detrend(Y, opt_g, det_class);
                 range(ses_ix)=max([range(ses_ix),R]);
                 F(ses_ix)=F(ses_ix)+size(Y, 3);
                 Cn_scale=max([Cn_scale,max(P2.(3){1, 1}, [], 'all')]);
@@ -92,7 +110,7 @@ try
                 P=add_P_inner_batches(P,P2);
             else
                 % Detrend the data and calculate projections
-                [Y, P, range(ses_ix), opt] = get_projections_and_detrend(Y, opt_g);
+                [Y, P, range(ses_ix), opt] = get_projections_and_detrend(Y, opt_g, det_class);
                 % Calculate the size of the data (number of frames)
                 F(ses_ix) = size(Y, 3);
                 % Calculate the maximum projections and scale them
@@ -112,6 +130,7 @@ try
             % Update the CaliAli_options structure with the modified options
             CaliAli_options=CaliAli_load(opt_g.input_files{k}, 'CaliAli_options');
             CaliAli_options.inter_session_alignment = opt;
+            CaliAli_options.inter_session_alignment.batch_sz = batch_setting;
             % Save the updated options to the output file
             CaliAli_save(opt_g.input_files{k}(:), Y, CaliAli_options);
         else
@@ -133,13 +152,15 @@ try
 
     % Update the CaliAli_options structure with the final options
     CaliAli_options.inter_session_alignment = opt;
+    CaliAli_options.inter_session_alignment.batch_sz = batch_setting;
 
 catch ME
+    % Only the incomplete outputs: out_pre also lists the _det files that were
+    % finished, in this run or an earlier one, and those must survive the error.
     if exist(out_pre{1}, 'file') == 2
-        delete(out_pre{:});
-        fprintf(1, 'Deleted incomplete files due to error.\n');
+        remove_corrupted_output(out_pre);
     end
-    fprintf(1, 'Motion correction failed: %s\n', ME.message);
+    fprintf(1, 'Detrending and projection calculation failed: %s\n', ME.message);
     rethrow(ME);
 end
 end
@@ -161,4 +182,12 @@ for i=1:2
     P.(i){1, 1}=P.(i){1, 1}./max(P.(i){1, 1},[],'all');
 end
 
+end
+
+function f = first_det_input(files)
+%% The first readable input, used to inherit a class when none is declared.
+f = '';
+if isempty(files), return; end
+f = files{1};
+if iscell(f), f = f{1}; end
 end

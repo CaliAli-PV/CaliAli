@@ -200,12 +200,15 @@ classdef Sources2D < handle
 
         %% load the patched file into the memory
         function map_data_to_memory(obj)
+            % Cached in mat_data_cache, not in the base workspace. It used to
+            % be created there as mat_data_<hash>, which put several gigabytes
+            % into the user's own workspace and could only be released by
+            % clearing that workspace -- which is not this pipeline's to clear.
             mat_file = obj.P.mat_file;
             if exist(mat_file, 'file')
                 data_nam = sprintf('mat_data_%d', string2hash(mat_file));
-                if isempty(evalin('base', sprintf('whos(''%s'')', data_nam)))
-                    % the data has not been mapped yet
-                    evalin('base', sprintf('%s=load(''%s''); ', data_nam, mat_file));
+                if ~mat_data_cache('has', data_nam)
+                    mat_data_cache('set', data_nam, load(mat_file));
                 end
             end
         end
@@ -237,17 +240,27 @@ classdef Sources2D < handle
                 nam = obj.file;
             end
             % parameters for scaling things
+            % Patch padding is a FRACTION of the patch, not a pixel count, so
+            % that changing patch_dims does not silently change how much of a
+            % neuron a patch can own. These fallbacks used ring_radius, which is
+            % a property of the neurons rather than of the patch geometry: with
+            % a large ring and a small patch it produced a read window several
+            % times the patch itself.
             if ~exist('pars_env', 'var') || isempty(pars_env)
                 memory_size_to_use = 16.0;  %GB
                 memory_size_per_patch = 1.0;  % GB;
                 patch_dims = [64, 64];
-                w_overlap = obj.options.ring_radius;
+                w_overlap = patch_overlap_default(patch_dims);
             else
                 memory_size_to_use = pars_env.memory_size_to_use;
                 memory_size_per_patch = pars_env.memory_size_per_patch;
                 patch_dims = pars_env.patch_dims;
                 if ~isfield(pars_env,'w_overlap') || isempty(pars_env. w_overlap)
-                    w_overlap = obj.options.ring_radius;
+                    frac = [];
+                    if isfield(pars_env,'w_overlap_fraction')
+                        frac = pars_env.w_overlap_fraction;
+                    end
+                    w_overlap = patch_overlap_default(patch_dims, frac);
                 else
                     w_overlap = pars_env.w_overlap ;
                 end
@@ -826,6 +839,7 @@ classdef Sources2D < handle
                 end
                 fclose(flog);
             end
+            K_before = size(obj.A, 2);
             obj.A=full(obj.A);
             obj.A_del=sparse(squeeze(cat(2,obj.A_del,obj.A(:, ind,:))));
             obj.C_del=[obj.C_del;obj.C(ind, :)];
@@ -845,6 +859,16 @@ classdef Sources2D < handle
             end
             try  obj.ids(ind) = [];   catch;   end
             try obj.tags(ind) =[]; catch; end
+            % The ring background is fitted after removing A_prev*C_prev from
+            % the data, so that pair has to describe the SAME components as A
+            % and C. Deleting here without deleting there leaves the background
+            % removing signal for components that no longer exist.
+            % IND indexes the component list as it was before this deletion, so
+            % it only applies to A_prev/C_prev if they describe that same list.
+            if size(obj.A_prev,2) == K_before && size(obj.C_prev,1) == K_before
+                try obj.A_prev(:, ind) = []; catch; end
+                try obj.C_prev(ind, :) = []; catch; end
+            end
 
             % save the log
         end
