@@ -28,6 +28,9 @@ function [V, valid] = Non_rigid_mc(V, ref, opt, valid_in)
 % gets noisier. It only pays in a cascade, where the fine level has just a small
 % residual left to find and its noise costs less than what it removes. Hence one
 % coarse level as the default and the pyramid as something to opt into.
+% On the benchmark's deforming recording (Dec 2026, docs/Non_rigid_motion.md)
+% a finer grid alone was about equal to 3x3 (0.75-0.79 against 0.78, a
+% different measure), and the cascade again did best (4 levels 0.62).
 %
 % WHAT THIS REPLACES. This function used to register with a KLT tracker: klt2
 % calls detectMinEigenFeatures and vision.PointTracker, both from the Computer

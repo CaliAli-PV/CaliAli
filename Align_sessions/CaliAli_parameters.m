@@ -375,6 +375,9 @@ addParameter(inp, ...
 % inside a cascade, where the fine level has a small residual left to find:
 % 3x3 -> 4x4 -> 5x5 -> 6x6 reaches 0.713. Each level costs one more registration
 % pass, so the depth is yours to choose.
+% On the benchmark's deforming recording (Dec 2026, docs/Non_rigid_motion.md)
+% a finer grid alone was about equal to 3x3 (0.75-0.79 against 0.78, a
+% different measure), and the cascade again did best (4 levels 0.62).
 addParameter(inp,'non_rigid_levels',1,valid_pos_scalar)
 
 % Everything slower than this is removed from the image the non-rigid levels

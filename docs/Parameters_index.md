@@ -51,7 +51,7 @@ This page lists the **CaliAli parameters** you are most likely to set, their **d
 |----------------------|--------------|-------------|--------------|
 | `reference_projection_rigid` | `'BV'`  | Reference projection for rigid correction: `'BV'` or `'neuron'` | Choose `'neuron'` if blood vessels are not suitable. |
 | `do_non_rigid`      | `false`      | Perform non-rigid motion correction | Enable only if parts of the field of view still drift after rigid correction. See [Non-rigid motion correction](Motion_correction.md#non-rigid). |
-| `non_rigid_levels`  | `1`          | Number of non-rigid grid levels (3×3, then 4×4, 5×5, …) | Increase for finer correction; each level adds one registration pass. |
+| `non_rigid_levels`  | `1`          | Number of non-rigid grid levels (3×3, then 4×4, 5×5, …) | Increase for finer correction; each level adds one registration pass. See [Choosing non_rigid_levels](Non_rigid_motion.md#choose). |
 | `non_rigid_highpass_sigma` | `6` | Size, in pixels, of the filter applied to the image that non-rigid correction registers on | Keep the default. |
 
 ---

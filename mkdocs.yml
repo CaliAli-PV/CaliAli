@@ -90,6 +90,7 @@ nav:
     - Downsampling: Downsampling.md
     - Sessions Split Into Multiple Files: Processing_split_data.md
     - Motion Correction: Motion_correction.md
+    - Non-rigid Motion Correction: Non_rigid_motion.md
     - Inter-session Alignment: alignment.md
     - Calcium Signal extraction with CaliAli: extraction.md
     - Slow Signals: Slow_signals.md
